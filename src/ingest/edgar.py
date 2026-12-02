@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+SUBMISSIONS_PAGE_URL = "https://data.sec.gov/submissions/{name}"
 ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik}/{accession_nodash}/{filename}"
 
 INSIDER_FORMS = {"4", "4/A"}
@@ -67,26 +68,36 @@ def build_ticker_map(company_tickers: dict) -> dict[str, int]:
     return {row["ticker"].upper(): int(row["cik_str"]) for row in company_tickers.values()}
 
 
-def insider_filings_on(submissions: dict, ticker: str, cik: int, filing_date: str) -> list[Filing]:
-    """Pick the Form 4 / 4/A filings from an issuer's submissions JSON for one date.
-    filings.recent is "column oriented": parallel lists where index i across
-    every list describes one filing.
-    """
-    recent = submissions.get("filings", {}).get("recent", {})
-    forms = recent.get("form", [])
+def insider_filings_between(block: dict, ticker: str, cik: int, start: str, end: str) -> list[Filing]:
+    """Form 4 / 4/A filings filed between start and end (inclusive) in one submissions block
+    (filings.recent or an older page; both use parallel column lists)."""
+    forms = block.get("form", [])
     out: list[Filing] = []
     for i, form in enumerate(forms):
-        if form not in INSIDER_FORMS or recent["filingDate"][i] != filing_date:
+        filed = block["filingDate"][i]
+        if form not in INSIDER_FORMS or not (start <= filed <= end):
             continue
-        primary = recent["primaryDocument"][i]
+        primary = block["primaryDocument"][i]
         out.append(
             Filing(
                 ticker=ticker,
                 cik=cik,
-                accession=recent["accessionNumber"][i],
+                accession=block["accessionNumber"][i],
                 form=form,
-                filing_date=filing_date,
+                filing_date=filed,
                 xml_filename=primary.rsplit("/", 1)[-1],
             )
         )
     return out
+
+
+def insider_filings_on(submissions: dict, ticker: str, cik: int, filing_date: str) -> list[Filing]:
+    """Pick the Form 4 / 4/A filings from an issuer's submissions JSON for one date."""
+    recent = submissions.get("filings", {}).get("recent", {})
+    return insider_filings_between(recent, ticker, cik, filing_date, filing_date)
+
+
+def older_pages_needed(submissions: dict, start: str) -> list[str]:
+    """Older submission pages that overlap the window. `recent` only covers about a year."""
+    files = submissions.get("filings", {}).get("files", [])
+    return [f["name"] for f in files if f.get("filingTo", "") >= start]
