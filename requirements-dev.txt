@@ -1,2 +1,5 @@
+-r requirements.txt
 pytest>=8
 ruff>=0.6
+sqlglot>=25  # tests parse the BigQuery SQL...
+duckdb>=1.0  # ...and run it locally against real Parquet

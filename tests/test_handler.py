@@ -4,7 +4,6 @@ from datetime import date
 import pytest
 
 from ingest.handler import partition_prefix, resolve_filing_date, run
-from src.transform.peek_form4 import parse_form4
 
 
 class FakeEdgar:
@@ -58,6 +57,3 @@ def test_manifest_written_even_when_no_filings(submissions):
     s3 = FakeS3()
     run("2026-01-01", ["AAPL"], FakeEdgar(submissions), s3, "bucket")
     assert list(s3.objects) == [f"{partition_prefix('2026-01-01')}/_manifest.json"]
-
-
-
