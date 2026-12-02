@@ -1,0 +1,5 @@
+# warehouse side (backfill -> parquet -> BigQuery). The Lambda itself needs none of these.
+pyarrow>=15
+python-dotenv>=1.0  # reads SEC_USER_AGENT / GCP_PROJECT from .env
+google-cloud-bigquery>=3.20
+boto3>=1.34  # only for --s3-bucket uploads and scripts/download_from_s3

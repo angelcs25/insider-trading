@@ -1,0 +1,120 @@
+// ======================================================================
+// Insider Trading - DAX measures
+// In Power BI: Home > Enter data > name the table "_Measures" > Load.
+// Then select _Measures and New measure, and paste one block at a time.
+// Table names match the BigQuery tables you imported.
+// ======================================================================
+
+// ---------- Core dollar flow (open market only: code P / S on shares) ----------
+
+Open-Market Buys $ =
+CALCULATE (
+    SUM ( fct_insider_trades[value] ),
+    fct_insider_trades[code] = "P",
+    fct_insider_trades[tx_table] = "non-derivative"
+)
+
+Open-Market Sells $ =
+CALCULATE (
+    SUM ( fct_insider_trades[value] ),
+    fct_insider_trades[code] = "S",
+    fct_insider_trades[tx_table] = "non-derivative"
+)
+
+// + = insiders put money in, - = insiders took money out
+Net Insider Flow $ =
+SUM ( fct_insider_trades[net_value] )
+
+Buy/Sell Ratio =
+DIVIDE ( [Open-Market Buys $], [Open-Market Sells $] )
+
+// ---------- Planned vs discretionary selling ----------
+// Rule 10b5-1 plans are scheduled months ahead, so they carry little information.
+// Discretionary sells are the ones an insider decided on recently.
+
+Discretionary Sells $ =
+CALCULATE ( [Open-Market Sells $], fct_insider_trades[planned_10b5_1] = FALSE () )
+
+% Sells Under 10b5-1 =
+DIVIDE (
+    CALCULATE ( [Open-Market Sells $], fct_insider_trades[planned_10b5_1] = TRUE () ),
+    [Open-Market Sells $]
+)
+
+// ---------- Counts ----------
+
+Trades =
+COUNTROWS ( fct_insider_trades )
+
+Filings =
+DISTINCTCOUNT ( fct_insider_trades[accession] )
+
+Distinct Buyers =
+CALCULATE (
+    DISTINCTCOUNT ( fct_insider_trades[insider_key] ),
+    fct_insider_trades[code] = "P",
+    fct_insider_trades[is_open_market] = TRUE ()
+)
+
+Distinct Sellers =
+CALCULATE (
+    DISTINCTCOUNT ( fct_insider_trades[insider_key] ),
+    fct_insider_trades[code] = "S",
+    fct_insider_trades[is_open_market] = TRUE ()
+)
+
+// ---------- Filing discipline ----------
+// Form 4 is due within 2 business days; > 4 calendar days is late even across a weekend.
+
+Avg Days To File =
+AVERAGE ( fct_insider_trades[days_to_file] )
+
+Late Filings =
+CALCULATE ( [Filings], fct_insider_trades[days_to_file] > 4 )
+
+// ---------- Time intelligence (needs dim_date marked as the date table) ----------
+
+Net Flow YTD =
+TOTALYTD ( [Net Insider Flow $], dim_date[date] )
+
+Net Flow Prior Year =
+CALCULATE ( [Net Insider Flow $], SAMEPERIODLASTYEAR ( dim_date[date] ) )
+
+Net Flow YoY Change =
+[Net Insider Flow $] - [Net Flow Prior Year]
+
+Net Flow 90d Rolling =
+CALCULATE (
+    [Net Insider Flow $],
+    DATESINPERIOD ( dim_date[date], MAX ( dim_date[date] ), -90, DAY )
+)
+
+// Trades counted by the day they became PUBLIC rather than the day they happened.
+// Uses the inactive dim_date -> filing_date relationship.
+Filings By Filing Date =
+CALCULATE (
+    [Filings],
+    USERELATIONSHIP ( dim_date[date], fct_insider_trades[filing_date] )
+)
+
+// ---------- Labels for cards and titles ----------
+
+Insider Signal =
+SWITCH (
+    TRUE (),
+    [Distinct Buyers] >= 3, "Cluster buying",
+    [Open-Market Buys $] > [Open-Market Sells $], "Net buying",
+    [Discretionary Sells $] > 0, "Discretionary selling",
+    [Open-Market Sells $] > 0, "Planned selling only",
+    "No open-market activity"
+)
+
+Data Through =
+"Filings through " & FORMAT ( MAX ( fct_insider_trades[filing_date] ), "mmm d, yyyy" )
+
+Selected Company =
+IF (
+    HASONEVALUE ( dim_company[ticker] ),
+    VALUES ( dim_company[ticker] ) & " - " & VALUES ( dim_company[company_name] ),
+    "All watchlist companies"
+)
