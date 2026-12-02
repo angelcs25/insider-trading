@@ -1,16 +1,6 @@
-"""Raw Form 4 XMLs  ->  one tidy, typed file: data/curated/trades.parquet
+"""Parse every raw Form 4 XML into one table: data/curated/trades.parquet
 
-    python scripts/build_trades.py            # reads ./data/raw, writes ./data/curated
-    python scripts/build_trades.py --data-dir D:/somewhere/data
-
-This is the "T" before the "L": BigQuery is great at SQL but can't read Form 4 XML,
-so we flatten every filing with the parser you already have (src/transform/form4.py)
-and hand BigQuery a Parquet file.
-
-Why Parquet and not CSV?
-  - it carries the column TYPES (date, float, bool) so BigQuery doesn't have to guess
-  - it's columnar + compressed: ~10x smaller than the same CSV
-  - BigQuery loads it natively and for free (load jobs don't cost query money)
+python scripts/build_trades.py
 """
 
 from __future__ import annotations
@@ -33,16 +23,15 @@ from form4 import CODES, FIELDS, parse_form4
 
 log = logging.getLogger("build_trades")
 
-# The contract between Python and BigQuery. If you add a field in form4.py, add it here
-# too; the test suite fails if the two drift apart.
+# tests fail if this drifts from form4.FIELDS
 SCHEMA = pa.schema(
     [
-        ("trade_id", pa.string()),  # primary key: <accession>-<n|d><row number>
+        ("trade_id", pa.string()),  # <accession>-n1, -d1, ...
         ("filing_date", pa.date32()),
         ("accession", pa.string()),
         ("form", pa.string()),
-        ("ticker", pa.string()),  # watchlist ticker (from the folder name)
-        ("issuer_ticker", pa.string()),  # what the filer typed in the XML
+        ("ticker", pa.string()),  # from the folder name
+        ("issuer_ticker", pa.string()),  # as written in the XML
         ("issuer_name", pa.string()),
         ("insider", pa.string()),
         ("insider_cik", pa.string()),
@@ -51,9 +40,9 @@ SCHEMA = pa.schema(
         ("is_director", pa.bool_()),
         ("is_officer", pa.bool_()),
         ("is_ten_percent_owner", pa.bool_()),
-        ("tx_table", pa.string()),  # "non-derivative" (shares) or "derivative" (options, RSUs)
+        ("tx_table", pa.string()),
         ("security", pa.string()),
-        ("transaction_date", pa.date32()),  # can be days before filing_date
+        ("transaction_date", pa.date32()),
         ("code", pa.string()),
         ("code_label", pa.string()),
         ("direction", pa.string()),
@@ -71,7 +60,7 @@ SCHEMA = pa.schema(
 
 
 def _partition_value(path: Path, name: str) -> str | None:
-    """Read 'AAPL' out of a folder called 'ticker=AAPL' (Hive-style partition)."""
+    """'ticker=AAPL' -> 'AAPL'"""
     for part in path.parts:
         if part.startswith(f"{name}="):
             return part.split("=", 1)[1]
@@ -94,8 +83,7 @@ def rows_from_file(path: Path, raw_root: Path, built_at: datetime) -> list[dict]
     rows = []
     counters = Counter()
     for t in parse_form4(path.read_bytes(), accession=accession, filing_date=filing_date):
-        # trade_id has to be STABLE: re-running the build must give every trade the same id,
-        # otherwise every reload would look like brand-new trades.
+        # stable id: same filing -> same ids on every rebuild
         prefix = "n" if t["table"] == "non-derivative" else "d"
         counters[prefix] += 1
         rows.append(
@@ -115,7 +103,6 @@ def rows_from_file(path: Path, raw_root: Path, built_at: datetime) -> list[dict]
 
 
 def quality_report(rows: list[dict], files: int, bad_files: list[dict]) -> dict:
-    """Cheap checks that catch the bugs that actually happen with this data."""
     n = len(rows) or 1
     ids = Counter(r["trade_id"] for r in rows)
     return {
@@ -144,14 +131,13 @@ def build(data_dir: Path) -> tuple[Path, dict]:
     seen_accessions: set[str] = set()
     bad: list[dict] = []
     for path in files:
-        # The same filing can sit under two tickers if two watchlist companies share an
-        # insider filing. Keep it once so dollars aren't counted twice.
+        # same filing under two tickers -> count it once
         if path.stem in seen_accessions:
             continue
         seen_accessions.add(path.stem)
         try:
             rows.extend(rows_from_file(path, raw_root, built_at))
-        except Exception as err:  # a corrupt XML (e.g. an SEC error page) shouldn't stop the build
+        except Exception as err:
             bad.append({"file": path.relative_to(raw_root).as_posix(), "error": str(err)[:200]})
 
     report = quality_report(rows, len(files), bad)
@@ -191,7 +177,6 @@ def main(argv=None) -> None:
     )
 
 
-# FIELDS is imported so tests can check SCHEMA covers every parser field.
 __all__ = ["SCHEMA", "FIELDS", "build"]
 
 if __name__ == "__main__":

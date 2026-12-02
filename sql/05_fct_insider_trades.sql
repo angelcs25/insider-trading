@@ -1,6 +1,4 @@
--- FACT: the table Power BI reports on. One row per transaction, foreign keys to the
--- three dimensions (ticker -> dim_company, insider_key -> dim_insider, transaction_date -> dim_date).
--- Partitioned by month + clustered by ticker so "AAPL in 2026" scans a sliver, not the table.
+-- Fact table: one row per transaction
 CREATE OR REPLACE TABLE `{{ds}}.fct_insider_trades`
 PARTITION BY DATE_TRUNC(transaction_date, MONTH)
 CLUSTER BY ticker, code

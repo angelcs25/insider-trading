@@ -77,8 +77,7 @@ def _flag(node: ET.Element | None, path: str) -> bool:
     return (_text(node, path) or "").lower() in TRUE_VALUES
 
 
-# Some issuers (e.g. PLTR) put "See Remarks" in the title box and the real title in the
-# filing's <remarks>: "Officer title: Chief Executive Officer. This Form 4 has been ..."
+# e.g. PLTR: title box says "See Remarks", real title is in <remarks>
 _REMARKS_TITLE = re.compile(r"officer title:\s*([^.;\n]+)", re.IGNORECASE)
 
 
@@ -133,13 +132,11 @@ def parse_form4(xml_bytes: bytes, accession: str | None = None, filing_date: str
         "ticker": (_text(root, "issuer/issuerTradingSymbol") or "").upper() or None,
         "issuer_name": _text(root, "issuer/issuerName"),
         "insider": names[0] if names else None,
-        # Names get spelled differently across filings ("Jassy Andrew R" vs "JASSY ANDREW").
-        # The CIK is the SEC's permanent id for the person, so the warehouse keys on it.
+        # stable id for the person (names vary between filings)
         "insider_cik": _text(first, "reportingOwnerId/rptOwnerCik"),
         "all_insiders": "; ".join(names),
         "role": _role(first, _text(root, "remarks")) if first is not None else "",
-        # Titles are free text ("CEO Amazon Web Services", "See Remarks"), so keep the
-        # yes/no boxes too. They are what the dashboard groups by.
+        # checkbox roles; titles are free text
         "is_director": _flag(first, "reportingOwnerRelationship/isDirector"),
         "is_officer": _flag(first, "reportingOwnerRelationship/isOfficer"),
         "is_ten_percent_owner": _flag(first, "reportingOwnerRelationship/isTenPercentOwner"),

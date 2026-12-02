@@ -69,13 +69,8 @@ def build_ticker_map(company_tickers: dict) -> dict[str, int]:
 
 
 def insider_filings_between(block: dict, ticker: str, cik: int, start: str, end: str) -> list[Filing]:
-    """Pick the Form 4 / 4/A filings with start <= filingDate <= end from one block.
-
-    A "block" is column oriented: parallel lists where index i across every list
-    describes one filing. It is either submissions["filings"]["recent"] or one of
-    the older pages listed in submissions["filings"]["files"] (same shape).
-    ISO dates ("2026-11-17") compare correctly as plain strings.
-    """
+    """Form 4 / 4/A filings filed between start and end (inclusive) in one submissions block
+    (filings.recent or an older page; both use parallel column lists)."""
     forms = block.get("form", [])
     out: list[Filing] = []
     for i, form in enumerate(forms):
@@ -90,7 +85,6 @@ def insider_filings_between(block: dict, ticker: str, cik: int, start: str, end:
                 accession=block["accessionNumber"][i],
                 form=form,
                 filing_date=filed,
-                # "xslF345X05/wk-form4.xml" is the rendered HTML view; the bare name is the raw XML
                 xml_filename=primary.rsplit("/", 1)[-1],
             )
         )
@@ -104,12 +98,6 @@ def insider_filings_on(submissions: dict, ticker: str, cik: int, filing_date: st
 
 
 def older_pages_needed(submissions: dict, start: str) -> list[str]:
-    """Names of the older submission pages that could hold filings on or after `start`.
-
-    `recent` only holds ~1 year / ~1,000 filings. Busy issuers (AMZN, META, PLTR file
-    hundreds of Form 4s a year) push older filings into pages like
-    "CIK0001018724-submissions-001.json", each with a filingFrom/filingTo range.
-    We only fetch pages whose range overlaps the backfill window.
-    """
+    """Older submission pages that overlap the window. `recent` only covers about a year."""
     files = submissions.get("filings", {}).get("files", [])
     return [f["name"] for f in files if f.get("filingTo", "") >= start]

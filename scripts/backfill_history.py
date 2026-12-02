@@ -1,17 +1,10 @@
-"""Backfill months or years of Form 4 filings into the same raw layout the Lambda writes.
+"""Download Form 4 filings for a date range into data/raw (same layout as the S3 lake).
+
+Fetches each ticker's filing history once instead of calling the daily Lambda for every
+day. Files already on disk are skipped, so rerunning resumes where it stopped.
 
     python scripts/backfill_history.py --years 2
-    python scripts/backfill_history.py --start 2025-01-01 --end 2026-11-28 --tickers AAPL,NVDA
-    python scripts/backfill_history.py --years 2 --s3-bucket insider-trading-raw-053141520157
-
-Why a separate script instead of invoking the Lambda once per day?
-  The Lambda asks "what was filed on ONE date?", so 2 years = ~500 invocations, each
-  re-downloading every ticker's submissions JSON (16 x 500 = 8,000 wasted requests).
-  Here we download each ticker's filing history ONCE, pick every Form 4 inside the
-  window, and only then fetch the XMLs. Same SEC client, same rate limit, same output.
-
-It is resumable: files already on disk are skipped, so if it dies halfway (Wi-Fi drop,
-SEC throttling, Ctrl+C) just run the same command again.
+    python scripts/backfill_history.py --start 2025-01-01 --tickers AAPL,NVDA
 """
 
 from __future__ import annotations
@@ -46,7 +39,7 @@ log = logging.getLogger("backfill")
 
 SOURCE = "sec_form4"
 
-# Same list as infrastructure/variables.tf -> keep them in sync.
+# keep in sync with infrastructure/variables.tf
 DEFAULT_WATCHLIST = [
     "AAPL",
     "MSFT",
@@ -68,7 +61,6 @@ DEFAULT_WATCHLIST = [
 
 
 def raw_path(data_dir: Path, f: Filing) -> Path:
-    """data/raw/source=sec_form4/filing_date=YYYY-MM-DD/ticker=XXX/<accession>.xml (same as S3 keys)."""
     return (
         data_dir
         / "raw"
@@ -80,13 +72,12 @@ def raw_path(data_dir: Path, f: Filing) -> Path:
 
 
 def list_filings(client, ticker: str, cik: int, start: str, end: str) -> list[Filing]:
-    """Every Form 4 / 4/A for one issuer filed between start and end (inclusive)."""
     submissions = client.get_json(SUBMISSIONS_URL.format(cik=cik))
     blocks = [submissions.get("filings", {}).get("recent", {})]
     for name in older_pages_needed(submissions, start):
         blocks.append(client.get_json(SUBMISSIONS_PAGE_URL.format(name=name)))
 
-    seen: dict[str, Filing] = {}  # accession -> filing; guards against overlap between pages
+    seen: dict[str, Filing] = {}
     for block in blocks:
         for f in insider_filings_between(block, ticker, cik, start, end):
             seen.setdefault(f.accession, f)
@@ -94,8 +85,7 @@ def list_filings(client, ticker: str, cik: int, start: str, end: str) -> list[Fi
 
 
 def write_atomic(path: Path, body: bytes) -> None:
-    """Write to a temp file then rename, so a crash never leaves a half-written XML
-    that the resume check would mistake for a finished download."""
+    # temp file + rename so a crash can't leave a partial file that looks complete
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".part")
     tmp.write_bytes(body)
@@ -103,11 +93,7 @@ def write_atomic(path: Path, body: bytes) -> None:
 
 
 def write_manifests(data_dir: Path, by_date: dict[str, list[str]], tickers: list[str]) -> None:
-    """One _manifest.json per filing_date, same shape the Lambda writes.
-
-    If the Lambda already wrote a manifest for that day we MERGE keys instead of
-    overwriting, so the daily run and the backfill never erase each other's work.
-    """
+    # merge with any manifest the Lambda already wrote for that day
     for filing_date, keys in by_date.items():
         path = data_dir / "raw" / f"source={SOURCE}" / f"filing_date={filing_date}" / "_manifest.json"
         old = json.loads(path.read_text()) if path.exists() else {}
@@ -128,7 +114,7 @@ def write_manifests(data_dir: Path, by_date: dict[str, list[str]], tickers: list
 def run(client, tickers: list[str], start: str, end: str, data_dir: Path, s3=None, bucket: str | None = None) -> dict:
     ticker_map = build_ticker_map(client.get_json(TICKERS_URL))
 
-    # ---- Phase 1: discover (1-3 small requests per ticker) ----
+    # find every filing in the window
     todo: list[Filing] = []
     unknown = []
     for ticker in tickers:
@@ -151,17 +137,17 @@ def run(client, tickers: list[str], start: str, end: str, data_dir: Path, s3=Non
         est_min,
     )
 
-    # ---- Phase 2: download (1 request per filing) ----
+    # download the ones not on disk yet
     by_date: dict[str, list[str]] = defaultdict(list)
     failed: list[dict] = []
     started = time.monotonic()
     for i, f in enumerate(todo, 1):
         path = raw_path(data_dir, f)
-        key = path.relative_to(data_dir).as_posix()  # raw/source=.../x.xml == the S3 key
+        key = path.relative_to(data_dir).as_posix()
         if not path.exists():
             try:
                 body = client.get_bytes(f.xml_url)
-            except Exception as err:  # one bad filing must not kill a 20-minute run
+            except Exception as err:
                 failed.append({"accession": f.accession, "ticker": f.ticker, "url": f.xml_url, "error": str(err)})
                 log.warning("failed %s %s: %s", f.ticker, f.accession, err)
                 continue
@@ -237,13 +223,11 @@ def parse_args(argv=None) -> argparse.Namespace:
 
 def main(argv=None) -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-5s | %(message)s", datefmt="%H:%M:%S")
-    # Read SEC_USER_AGENT / GCP_PROJECT from a local .env (gitignored) so personal
-    # values never live in the code. Real environment variables still win.
     load_dotenv(ROOT / ".env")
     args = parse_args(argv)
     s3 = None
     if args.s3_bucket:
-        import boto3  # only needed for the optional upload
+        import boto3
 
         s3 = boto3.client("s3")
     log.info("backfilling %s -> %s for %d tickers", args.start, args.end, len(args.tickers))

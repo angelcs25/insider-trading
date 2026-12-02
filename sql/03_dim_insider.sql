@@ -1,4 +1,4 @@
--- DIMENSION: one row per insider (person or entity), described by their LATEST filing.
+-- One row per insider, using their latest filing
 CREATE OR REPLACE TABLE `{{ds}}.dim_insider` AS
 WITH ranked AS (
   SELECT

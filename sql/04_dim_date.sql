@@ -1,5 +1,4 @@
--- DIMENSION: a calendar. Power BI time intelligence (YTD, prior period) needs one
--- continuous date table with no gaps, so we generate it instead of deriving it from trades.
+-- Continuous calendar for Power BI time intelligence
 CREATE OR REPLACE TABLE `{{ds}}.dim_date` AS
 WITH bounds AS (
   SELECT
