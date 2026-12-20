@@ -1,0 +1,83 @@
+// Insider Trading - extra DAX measures (add to the _Measures table, after measures.dax)
+// Built around what the data actually shows: 81% of sell dollars are 10b5-1
+// planned, one seller is 24% of all sell $, and there are 0 cluster buys.
+
+// ---------- Counts beside dollars ----------
+
+Open-Market Sell Trades =
+CALCULATE (
+    COUNTROWS ( fct_insider_trades ),
+    fct_insider_trades[code] = "S",
+    fct_insider_trades[is_open_market] = TRUE ()
+)
+
+Discretionary Sell Trades =
+CALCULATE ( [Open-Market Sell Trades], fct_insider_trades[planned_10b5_1] = FALSE () )
+
+Median Sell Size $ =
+CALCULATE (
+    MEDIAN ( fct_insider_trades[value] ),
+    fct_insider_trades[code] = "S",
+    fct_insider_trades[is_open_market] = TRUE ()
+)
+
+// Share of sell $ from the single biggest seller in the current filter.
+// High = the total is one person's story, not a trend.
+Top Seller Share % =
+DIVIDE (
+    MAXX ( VALUES ( fct_insider_trades[insider_key] ), [Open-Market Sells $] ),
+    [Open-Market Sells $]
+)
+
+// ---------- Recent change (anchored on the last trade, not the calendar end) ----------
+// dim_date runs to Dec 31, so MAX ( dim_date[date] ) can be weeks past the last
+// trade. These anchor on the latest transaction instead.
+
+Last Trade Date =
+CALCULATE ( MAX ( fct_insider_trades[transaction_date] ), ALL ( fct_insider_trades ), ALL ( dim_date ) )
+
+Discretionary Sells Last 90d =
+VAR anchor = MIN ( MAX ( dim_date[date] ), [Last Trade Date] )
+RETURN
+    CALCULATE ( [Discretionary Sells $], DATESINPERIOD ( dim_date[date], anchor, -90, DAY ) )
+
+Discretionary Sells Prior 90d =
+VAR anchor = MIN ( MAX ( dim_date[date] ), [Last Trade Date] ) - 90
+RETURN
+    CALCULATE ( [Discretionary Sells $], DATESINPERIOD ( dim_date[date], anchor, -90, DAY ) )
+
+Discretionary Sells Change % =
+DIVIDE (
+    [Discretionary Sells Last 90d] - [Discretionary Sells Prior 90d],
+    [Discretionary Sells Prior 90d]
+)
+
+// Same anchor fix for the rolling measure in measures.dax
+Net Flow 90d Rolling (anchored) =
+VAR anchor = MIN ( MAX ( dim_date[date] ), [Last Trade Date] )
+RETURN
+    CALCULATE ( [Net Insider Flow $], DATESINPERIOD ( dim_date[date], anchor, -90, DAY ) )
+
+Days Since Last Discretionary Sell =
+VAR lastSell =
+    CALCULATE (
+        MAX ( fct_insider_trades[transaction_date] ),
+        fct_insider_trades[code] = "S",
+        fct_insider_trades[is_open_market] = TRUE (),
+        fct_insider_trades[planned_10b5_1] = FALSE ()
+    )
+RETURN
+    IF ( NOT ISBLANK ( lastSell ), INT ( [Last Trade Date] - lastSell ) )
+
+// ---------- Signals ----------
+
+// Needs the relationship dim_company[ticker] -> mart_cluster_events[ticker];
+// add dim_date[date] -> mart_cluster_events[window_end] to filter by date too.
+Cluster Sell Events =
+CALCULATE (
+    COUNTROWS ( mart_cluster_events ),
+    mart_cluster_events[event_type] = "Cluster sell"
+)
+
+Late Filing % =
+DIVIDE ( [Late Filings], [Filings] )

@@ -110,12 +110,12 @@ The measures are in `powerbi/measures.dax`, including:
 
 The report has four pages:
 
-1. **Overview:** buy/sell totals, monthly buys vs. sells, net flow by company
+1. **Overview:** sells and buys, planned vs. unplanned selling by company, and monthly selling
 2. **Company deep dive:** rolling net flow, top insiders and every trade; reached by drill-through from the overview
-3. **Insiders:** buying and selling by role (CEO, CFO, directors…)
-4. **Signals:** cluster events and late filers
+3. **Insider buying:** the 58 open-market purchases, by company and insider
+4. **Signals:** cluster sells, companies with the most unplanned selling, and late filers
 
-<!-- Screenshots: add them to docs/img/ and link them here -->
+Screenshots and the findings are in the [README](../README.md).
 
 ## Testing
 
@@ -139,5 +139,5 @@ Then open Power BI Desktop → Get data → Google BigQuery → `insider_trading
 ## What's next
 
 - Orchestrate the daily S3 → BigQuery step with Airflow
-- Add daily stock prices to measure returns after cluster buys
+- Add daily stock prices to measure returns after cluster sells and large unplanned sales (this watchlist had no cluster buys)
 - Switch to incremental loads once the data grows
