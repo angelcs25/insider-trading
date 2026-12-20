@@ -97,6 +97,8 @@ resource "aws_lambda_function" "ingest" {
 resource "aws_cloudwatch_event_rule" "daily" {
   name                = "${var.project}-daily"
   schedule_expression = var.schedule
+  # Paused by default: set schedule_enabled = true in terraform.tfvars to resume
+  state = var.schedule_enabled ? "ENABLED" : "DISABLED"
 }
 
 resource "aws_cloudwatch_event_target" "daily" {

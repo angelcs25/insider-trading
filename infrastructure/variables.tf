@@ -33,3 +33,9 @@ variable "schedule" {
   default     = "cron(0 10 * * ? *)"
 }
 
+variable "schedule_enabled" {
+  description = "Run the Lambda on its daily schedule. Off by default; the Lambda can still be invoked by hand."
+  type        = bool
+  default     = false
+}
+

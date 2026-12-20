@@ -1,5 +1,7 @@
 # Insider Trading Analysis: Two Years of SEC Form 4 Filings
 
+[![CI](https://github.com/angelcs25/insider-trading/actions/workflows/ci.yml/badge.svg)](https://github.com/angelcs25/insider-trading/actions/workflows/ci.yml)
+
 What do executives and directors at 16 of the largest US companies do with their own stock, and which of their
 trades actually mean something? This project collects every Form 4 insider filing for those companies, models
 them in BigQuery and analyzes them in Power BI.
@@ -96,7 +98,7 @@ SEC EDGAR ──Lambda (daily)──► S3 raw XML ──► Parquet ──► B
 
 | Part | What | Where |
 |---|---|---|
-| 1 | Daily ingest: Lambda + EventBridge + S3, Terraform, GitHub OIDC deploys | `src/ingest`, `infrastructure/`, `bootstrap/` |
+| 1 | Daily ingest: Lambda + EventBridge + S3, deployed with Terraform (daily schedule currently paused) | `src/ingest`, `infrastructure/`, `bootstrap/` |
 | 2 | Form 4 XML parser | `src/transform/form4.py` |
 | 3 | 2-year backfill, Parquet build, BigQuery load + SQL models, Power BI | `scripts/`, `sql/`, `infrastructure/gcp`, `powerbi/` |
 
@@ -104,7 +106,9 @@ The BigQuery model is a star schema: `fct_insider_trades` with `dim_company`, `d
 plus two marts (`mart_monthly_flow`, `mart_cluster_events`). Details, design decisions and the full SQL
 walkthrough are in [docs/warehouse_and_powerbi.md](docs/warehouse_and_powerbi.md).
 
-**Tech:** Python · AWS Lambda, S3, EventBridge · Terraform · Google BigQuery (SQL) · Power BI (DAX) · pytest
+**Tech:** Python · AWS Lambda, S3, EventBridge · Terraform · Google BigQuery (SQL) · Power BI (DAX) · pytest · GitHub Actions (CI)
+
+Every pull request runs lint (ruff) and the 27 tests on GitHub Actions; see `.github/workflows/ci.yml`.
 
 ---
 
